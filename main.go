@@ -1,0 +1,117 @@
+package main
+
+import (
+	"fmt"
+	"network-switch/utils"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+var cst = time.FixedZone("CST", 8*3600)
+
+func tryConnect() bool {
+	// 先判断wan口是否上线
+	wanUp, wanStatus := utils.IsWanUp()
+	if !wanUp {
+		// 下线就没必要了。。
+		fmt.Println("Wan口已经下线")
+		return true
+	}
+	// 判断当前连接是否接通
+	if utils.IsConnected() {
+		// 接通就不需要管了
+		fmt.Println("连接正常")
+		return true
+	}
+	// 判断现在是几点，如果是11点之后断网了，那么我们就切到实验室里
+	now := time.Now().In(cst)
+	fmt.Println("当前:", now.Hour(), "点")
+	// 构建认证信息
+	sNet := &utils.SchoolNet{
+		Username: "",
+		Password: "",
+	}
+	if now.Hour() >= 23 {
+		// 切到实验室，断掉验证
+		fmt.Println("断网时间 切到实验室 断掉认证")
+		utils.EnableLabNet(true)
+		if sNet.Logout() != nil {
+			return true
+		}
+	} else {
+		// 没到断网时间，关掉实验室，去验证
+		fmt.Println("未到断网时间 断开实验室 认证校园网")
+		utils.EnableLabNet(false)
+		if sNet.Login(wanStatus) != nil {
+			return true
+		}
+	}
+	// 5次询问
+	for i := 0; i <= 5; i++ {
+		// 判断当前连接是否接通
+		if utils.IsConnected() {
+			fmt.Println("连接正常")
+			return true
+		} else {
+			fmt.Println("暂未上线")
+		}
+		time.Sleep(1 * time.Second)
+	}
+	return false
+}
+func work() {
+	t := time.Now().In(cst)
+	fmt.Println(t, "测试")
+	// 最多重试5次
+	for j := 0; j < 5; j++ {
+		if tryConnect() {
+			return
+		}
+		fmt.Println("仍然没有连接上，重试中 ", j+1, "/5")
+	}
+	fmt.Println("本次连接彻底失败，等待下次调用")
+}
+
+func main() {
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		fmt.Println("\n收到退出信号，正在关闭...")
+		os.Exit(0)
+	}()
+	fmt.Println("守护进程启动（按 Ctrl+C 退出）")
+	work()
+	for {
+		now := time.Now().In(cst)
+		hour, minute, second := now.Hour(), now.Minute(), now.Second()
+		// ❌ 禁止执行时间段
+		if (hour >= 1 && hour < 6) || (hour == 6 && minute < 20) {
+			time.Sleep(1 * time.Second)
+			continue
+		}
+		shouldRun := false
+		// ✅ 6:20 ～ 6:59 每分钟整点
+		if hour == 6 && minute >= 20 && second == 0 {
+			shouldRun = true
+		}
+		// ✅ 23:00 每秒尝试
+		if hour == 23 && minute == 0 {
+			shouldRun = true
+		}
+		// ✅ 23:30 每秒尝试
+		if hour == 23 && minute == 30 {
+			shouldRun = true
+		}
+		// ✅ 其他时间：每5分钟整点（秒=0）
+		if !shouldRun && second == 0 && minute%5 == 0 {
+			shouldRun = true
+		}
+		if shouldRun {
+			work()
+		}
+		time.Sleep(1 * time.Second)
+	}
+}
