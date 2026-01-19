@@ -14,7 +14,7 @@ import (
 //	返回值:
 //		- bool: true通 false不通
 func IsConnected() bool {
-	conn, err := net.DialTimeout("tcp", "www.baidu.com:443", 2*time.Second)
+	conn, err := net.DialTimeout("tcp", "baidu.com:443", 2*time.Second)
 	if err != nil {
 		return false
 	}
@@ -27,6 +27,9 @@ type WanStatus struct {
 		Address string `json:"address"`
 		Mask    int    `json:"mask"`
 	} `json:"ipv4-address"`
+	Route []struct {
+		NextHop string `json:"nexthop"`
+	} `json:"route"`
 }
 
 // IsWanUp 判断当前Wan是否已经连接
@@ -60,4 +63,43 @@ func EnableLabNet(state bool) {
 		fmt.Println("实验室连接断开")
 	}
 	_ = cmd.Run()
+}
+
+var cst = time.FixedZone("CST", 8*3600)
+
+// IfAlive 探测接口是否存活（2 次 ARP 失败判死，不判活）
+func IfAlive() {
+	failCount := 0
+
+	for {
+		up, status := IsWanUp()
+		if up {
+			cmd := exec.Command(
+				"arping",
+				"-I", "eth3",
+				"-c", "1",
+				"-w", "1",
+				status.Route[0].NextHop,
+			)
+
+			err := cmd.Run()
+			if err != nil {
+				failCount++
+			} else {
+				// 只要成功一次，清零
+				failCount = 0
+			}
+
+			if failCount >= 2 {
+				fmt.Println("interface接口探测: WAN口下线（ARP 连续失败）")
+				exec.Command("ifup", "wan").Run()
+				EnableLabNet(false)
+
+				// 防止重复触发
+				failCount = 0
+			}
+		}
+
+		time.Sleep(1 * time.Second)
+	}
 }

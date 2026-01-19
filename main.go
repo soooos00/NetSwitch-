@@ -11,6 +11,12 @@ import (
 
 var cst = time.FixedZone("CST", 8*3600)
 
+// 构建认证信息
+var sNet = &utils.SchoolNet{
+	Username: "",
+	Password: "",
+}
+
 func tryConnect() bool {
 	// 先判断wan口是否上线
 	wanUp, wanStatus := utils.IsWanUp()
@@ -28,11 +34,6 @@ func tryConnect() bool {
 	// 判断现在是几点，如果是11点之后断网了，那么我们就切到实验室里
 	now := time.Now().In(cst)
 	fmt.Println("当前:", now.Hour(), "点")
-	// 构建认证信息
-	sNet := &utils.SchoolNet{
-		Username: "",
-		Password: "",
-	}
 	if now.Hour() >= 23 {
 		// 切到实验室，断掉验证
 		fmt.Println("断网时间 切到实验室 断掉认证")
@@ -75,6 +76,7 @@ func work() {
 }
 
 func main() {
+	go utils.IfAlive()
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
