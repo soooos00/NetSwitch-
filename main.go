@@ -13,52 +13,80 @@ var cst = time.FixedZone("CST", 8*3600)
 
 // 构建认证信息
 var sNet = &utils.SchoolNet{
-	Username: "",
-	Password: "",
+	Username: "25346121",
+	Password: "195432",
+}
+
+// 获取网络切换阈值时间点
+func getSwitchThreshold() (int, int) {
+	now := time.Now().In(cst)
+	weekday := now.Weekday()
+	// 周1-4、周日: 23:00切换; 周5-6: 23:30切换
+	if weekday >= time.Monday && weekday <= time.Thursday || weekday == time.Sunday {
+		return 23, 0
+	}
+	return 23, 30
+}
+
+// 判断是否在切换窗口内（允许2分钟误差）
+func isInSwitchWindow() bool {
+	now := time.Now().In(cst)
+	thresholdHour, thresholdMin := getSwitchThreshold()
+	currentMin := now.Hour()*60 + now.Minute()
+	thresholdTotal := thresholdHour*60 + thresholdMin
+	return currentMin >= thresholdTotal-2 && currentMin <= thresholdTotal+2
+}
+
+// 判断是否已经过了切换时间
+func isAfterSwitchTime() bool {
+	now := time.Now().In(cst)
+	thresholdHour, thresholdMin := getSwitchThreshold()
+	currentMin := now.Hour()*60 + now.Minute()
+	thresholdTotal := thresholdHour*60 + thresholdMin
+	return currentMin >= thresholdTotal-2 // 提前2分钟进入切换逻辑
 }
 
 func tryConnect() bool {
 	// 先判断wan口是否上线
 	wanUp, wanStatus := utils.IsWanUp()
 	if !wanUp {
-		// 下线就没必要了。。
 		fmt.Println("Wan口已经下线")
 		return true
 	}
 	// 判断当前连接是否接通
 	if utils.IsConnected() {
-		// 接通就不需要管了
 		fmt.Println("连接正常")
 		return true
 	}
-	// 判断现在是几点，如果是11点之后断网了，那么我们就切到实验室里
+
 	now := time.Now().In(cst)
-	fmt.Println("当前:", now.Hour(), "点")
-	if now.Hour() >= 23 {
-		// 切到实验室，断掉验证
-		fmt.Println("断网时间 切到实验室 断掉认证")
+	thresholdHour, thresholdMin := getSwitchThreshold()
+	fmt.Printf("当前时间: %02d:%02d, 切换阈值: %02d:%02d\n", now.Hour(), now.Minute(), thresholdHour, thresholdMin)
+
+	if isAfterSwitchTime() {
+		// 已到切换时间，切到实验室，断掉认证
+		fmt.Println("已达断网时间 切到实验室 断掉认证")
 		utils.EnableLabNet(true)
 		if sNet.Logout() != nil {
 			return true
 		}
 	} else {
-		// 没到断网时间，关掉实验室，去验证
+		// 未到断网时间，关掉实验室，去验证
 		fmt.Println("未到断网时间 断开实验室 认证校园网")
 		utils.EnableLabNet(false)
 		if sNet.Login(wanStatus) != nil {
 			return true
 		}
 	}
-	// 5次询问
-	for i := 0; i <= 5; i++ {
-		// 判断当前连接是否接通
+	// 缩短重试间隔，加快检测速度
+	for i := 0; i <= 3; i++ {
 		if utils.IsConnected() {
 			fmt.Println("连接正常")
 			return true
 		} else {
 			fmt.Println("暂未上线")
 		}
-		time.Sleep(1 * time.Second)
+		time.Sleep(500 * time.Millisecond)
 	}
 	return false
 }

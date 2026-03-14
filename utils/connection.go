@@ -56,13 +56,18 @@ func IsWanUp() (bool, *WanStatus) {
 func EnableLabNet(state bool) {
 	var cmd *exec.Cmd
 	if state {
-		cmd = exec.Command("/etc/init.d/shadowsocksr", "start")
+		cmd = exec.Command("/usr/bin/proxy", "on")
 		fmt.Println("实验室连接建立")
 	} else {
-		cmd = exec.Command("/etc/init.d/shadowsocksr", "stop")
+		cmd = exec.Command("/usr/bin/proxy", "off")
 		fmt.Println("实验室连接断开")
 	}
-	_ = cmd.Run()
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		fmt.Printf("命令执行失败：%v\n", err)
+		return
+	}
+	fmt.Println(string(output))
 }
 
 var cst = time.FixedZone("CST", 8*3600)
@@ -70,13 +75,13 @@ var cst = time.FixedZone("CST", 8*3600)
 // IfAlive 探测接口是否存活（2 次 ARP 失败判死，不判活）
 func IfAlive() {
 	failCount := 0
-
+	labClosed := false
 	for {
 		up, status := IsWanUp()
 		if up {
 			cmd := exec.Command(
 				"arping",
-				"-I", "eth3",
+				"-I", "wan",
 				"-c", "1",
 				"-w", "1",
 				status.Route[0].NextHop,
@@ -88,18 +93,24 @@ func IfAlive() {
 			} else {
 				// 只要成功一次，清零
 				failCount = 0
+				labClosed = false
 			}
 
 			if failCount >= 2 {
 				fmt.Println("interface接口探测: WAN口下线（ARP 连续失败）")
-				exec.Command("ifup", "wan").Run()
 				EnableLabNet(false)
-
+				exec.Command("ifup", "wan").Run()
+				labClosed = true
 				// 防止重复触发
 				failCount = 0
 			}
+		} else {
+			if !labClosed {
+				EnableLabNet(false)
+				labClosed = true
+			}
 		}
-
+		_, _ = net.DialTimeout("tcp", "192.168.0.1:8080", 1*time.Second)
 		time.Sleep(1 * time.Second)
 	}
 }
