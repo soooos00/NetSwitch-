@@ -74,8 +74,13 @@ func tryConnect() bool {
 		// 未到断网时间，关掉实验室，去验证
 		fmt.Println("未到断网时间 断开实验室 认证校园网")
 		utils.EnableLabNet(false)
-		if sNet.Login(wanStatus) != nil {
-			return true
+		if wanStatus != nil && len(wanStatus.IPv4Addresses) > 0 {
+			if sNet.Login(wanStatus) != nil {
+				return true
+			}
+		} else {
+			fmt.Println("WAN口IP地址获取失败，跳过认证")
+			return false
 		}
 	}
 	// 缩短重试间隔，加快检测速度
@@ -93,12 +98,12 @@ func tryConnect() bool {
 func work() {
 	t := time.Now().In(cst)
 	fmt.Println(t, "测试")
-	// 最多重试5次
-	for j := 0; j < 5; j++ {
+	// 最多重试30次
+	for j := 0; j < 30; j++ {
 		if tryConnect() {
 			return
 		}
-		fmt.Println("仍然没有连接上，重试中 ", j+1, "/5")
+		fmt.Println("仍然没有连接上，重试中 ", j+1, "/30")
 	}
 	fmt.Println("本次连接彻底失败，等待下次调用")
 }
@@ -127,12 +132,8 @@ func main() {
 		if hour == 6 && minute >= 20 && second == 0 {
 			shouldRun = true
 		}
-		// ✅ 23:00 每秒尝试
-		if hour == 23 && minute == 0 {
-			shouldRun = true
-		}
-		// ✅ 23:30 每秒尝试
-		if hour == 23 && minute == 30 {
+		// ✅ 切换窗口内每秒尝试
+		if isInSwitchWindow() {
 			shouldRun = true
 		}
 		// ✅ 其他时间：每5分钟整点（秒=0）
