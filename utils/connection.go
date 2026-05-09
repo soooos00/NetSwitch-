@@ -92,6 +92,16 @@ func IsWanUp() (bool, *WanStatus) {
 	return true, wanStatus
 }
 
+// IsWGUp 判断 WireGuard 接口是否已启用
+func IsWGUp() bool {
+	out, err := execCommandWithTimeout(2*time.Second, "ip", "link", "show", "wg")
+	if err != nil {
+		return false
+	}
+	// 典型输出: "wg: <POINTOPOINT,NOARP,UP,LOWER_UP>"
+	return strings.Contains(string(out), ",UP,")
+}
+
 // EnableLabNet 是否切到实验室
 func EnableLabNet(state bool) {
 	// 先检查proxy命令是否存在

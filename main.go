@@ -13,8 +13,8 @@ var cst = time.FixedZone("CST", 8*3600)
 
 // 构建认证信息
 var sNet = &utils.SchoolNet{
-	Username: "25346121",
-	Password: "195432",
+	Username: "",
+	Password: "",
 }
 
 // 获取网络切换阈值时间点
@@ -28,13 +28,13 @@ func getSwitchThreshold() (int, int) {
 	return 23, 30
 }
 
-// 判断是否在切换窗口内（允许2分钟误差）
+// 判断是否在切换窗口内
 func isInSwitchWindow() bool {
 	now := time.Now().In(cst)
 	thresholdHour, thresholdMin := getSwitchThreshold()
 	currentMin := now.Hour()*60 + now.Minute()
 	thresholdTotal := thresholdHour*60 + thresholdMin
-	return currentMin >= thresholdTotal-2 && currentMin <= thresholdTotal+2
+	return currentMin == thresholdTotal
 }
 
 // 判断是否已经过了切换时间
@@ -43,10 +43,40 @@ func isAfterSwitchTime() bool {
 	thresholdHour, thresholdMin := getSwitchThreshold()
 	currentMin := now.Hour()*60 + now.Minute()
 	thresholdTotal := thresholdHour*60 + thresholdMin
-	return currentMin >= thresholdTotal-2 // 提前2分钟进入切换逻辑
+	return currentMin >= thresholdTotal-1 // 提前1分钟进入切换逻辑
+}
+
+// 预执行 proxy on：周1-4、周日晚22:59；周5-6晚23:29
+// 使用窗口+防重复flag，避免因 work() 阻塞导致跳过整秒
+var preEnableDone bool
+
+func shouldPreEnableLabNet() bool {
+	now := time.Now().In(cst)
+	weekday := now.Weekday()
+	hour, minute, second := now.Hour(), now.Minute(), now.Second()
+
+	targetHour, targetMinute := 22, 59
+	if weekday == time.Friday || weekday == time.Saturday {
+		targetHour, targetMinute = 23, 29
+	}
+
+	if hour != targetHour || minute != targetMinute {
+		preEnableDone = false
+		return false
+	}
+	if !preEnableDone && second <= 2 {
+		preEnableDone = true
+		return true
+	}
+	return false
 }
 
 func tryConnect() bool {
+	// WG 接口已启用 = 实验室网络已建立 = 认为已连接
+	if utils.IsWGUp() {
+		fmt.Println("WireGuard 接口已启用，实验室网络连接正常")
+		return true
+	}
 	// 先判断wan口是否上线
 	wanUp, wanStatus := utils.IsWanUp()
 	if !wanUp {
@@ -85,7 +115,7 @@ func tryConnect() bool {
 	}
 	// 缩短重试间隔，加快检测速度
 	for i := 0; i <= 3; i++ {
-		if utils.IsConnected() {
+		if utils.IsWGUp() || utils.IsConnected() {
 			fmt.Println("连接正常")
 			return true
 		} else {
@@ -124,8 +154,15 @@ func main() {
 		hour, minute, second := now.Hour(), now.Minute(), now.Second()
 		// ❌ 禁止执行时间段
 		if (hour >= 1 && hour < 6) || (hour == 6 && minute < 20) {
-			time.Sleep(1 * time.Second)
+			nextSecond := now.Add(time.Second).Truncate(time.Second)
+			time.Sleep(time.Until(nextSecond))
 			continue
+		}
+		// 预执行 proxy on，提前切网
+		if shouldPreEnableLabNet() {
+			fmt.Println("到达预切换时间，提前开启实验室网络")
+			utils.EnableLabNet(true)
+			_ = sNet.Logout()
 		}
 		shouldRun := false
 		// ✅ 6:20 ～ 6:59 每分钟整点
@@ -143,6 +180,8 @@ func main() {
 		if shouldRun {
 			work()
 		}
-		time.Sleep(1 * time.Second)
+		// 对齐到下一整秒，避免固定 sleep 跳过 second==0
+		nextSecond := now.Add(time.Second).Truncate(time.Second)
+		time.Sleep(time.Until(nextSecond))
 	}
 }
