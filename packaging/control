@@ -1,0 +1,8 @@
+Package: netswitch
+Version: 1.0.0
+Depends: libc
+Section: net
+Architecture: aarch64_cortex-a53
+Maintainer: soooos00
+Priority: optional
+Description: Campus network auto-authentication daemon for OpenWrt (NetSwitch). Automatically performs portal login when the network drops.

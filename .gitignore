@@ -1,0 +1,8 @@
+# 编译产物
+netswitch-arm64
+packaging/data/usr/bin/netswitch
+*.ipk
+# IDE
+.idea/
+# 备份文件
+*.bak

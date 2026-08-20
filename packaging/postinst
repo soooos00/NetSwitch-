@@ -1,0 +1,9 @@
+#!/bin/sh
+# postinst: 安装后修正权限、启用并启动服务
+
+chmod 755 /usr/bin/netswitch /etc/init.d/netswitch 2>/dev/null || true
+
+/etc/init.d/netswitch enable 2>/dev/null || true
+/etc/init.d/netswitch start 2>/dev/null || true
+
+exit 0
